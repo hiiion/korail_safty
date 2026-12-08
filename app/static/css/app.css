@@ -422,3 +422,30 @@ pre.detail{white-space:pre-wrap;word-break:break-all;font-size:12.5px;margin:0;m
 .steps a.done{border-color:var(--ok);color:var(--ok)}
 .steps a.dis{opacity:.45;pointer-events:none}
 .seg a.btn{flex:1 1 120px;min-height:52px}
+
+/* ---------- 사진함 (AI 선별) · 개선 후 자동 매칭 ---------- */
+.sg{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.sg-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:var(--blue-50);font-size:15px}
+.inbox-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.ibx{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.ibx.rep{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok) inset}
+.ibx.dim .im img{opacity:.55}
+.ibx .im{aspect-ratio:4/3;background:#EEF2F6}
+.ibx .im img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.ibx .bd{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px 0;min-height:30px;align-items:center}
+.ibx .bd input{width:20px;height:20px}
+.ibx .meta{font-size:12px;color:#5d6570;padding:2px 8px}
+.ibx .ft{display:flex;gap:6px;padding:6px 8px 8px;margin-top:auto}
+.ibx.pick{cursor:pointer}
+.assign-prev{border-radius:10px;overflow:hidden;background:#EEF2F6;margin-bottom:12px;max-height:240px;display:flex;justify-content:center}
+.assign-prev img{max-width:100%;max-height:240px;object-fit:contain}
+.match-list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.match{display:flex;flex-wrap:wrap;gap:12px;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.match .pair{display:flex;align-items:center;gap:6px}
+.match figure{margin:0;width:120px}
+.match figure img,.match .noimg{width:120px;height:90px;object-fit:cover;border-radius:8px;display:block;background:#EEF2F6;cursor:zoom-in}
+.match .noimg{display:flex;align-items:center;justify-content:center;font-size:12px;color:#5d6570;cursor:default}
+.match figcaption{font-size:12px;color:#5d6570;text-align:center;margin-top:2px}
+.match .arrow{font-size:20px;color:var(--blue)}
+.match>.grow{flex:1 1 240px}
+@media (max-width:560px){.inbox-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.match figure{width:100px}.match figure img,.match .noimg{width:100px;height:76px}}

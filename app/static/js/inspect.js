@@ -8,7 +8,7 @@
   const pid = BOOT.pid, C = BOOT.consts;
   const base = '/inspections/' + encodeURIComponent(pid);
   let cur = null, step = BOOT.step;
-  const S = { etcOpen: new Set(), open: new Set(), noteOpen: new Set(), filter: 'all', showInvalid: false, showInvalidInfo: false, lastJump: -1, sel: null };
+  const S = { inbox: null, lastAssign: null, etcOpen: new Set(), open: new Set(), noteOpen: new Set(), filter: 'all', showInvalid: false, showInvalidInfo: false, lastJump: -1, sel: null };
   const root = $('#inspect');
 
   /* ---------- 도메인 (서버 services/judgment.py와 같은 규칙) ---------- */
@@ -70,6 +70,7 @@
     if (step === 3 && (!cur.composed || cur.needs_recompose)) step = 2;
     if (step === 2 && infoMissing(cur.info).length) { step = 1; S.showInvalidInfo = true; }
     render();
+    loadInbox();
     if (location.hash === '#incomplete') setTimeout(() => complete(true), 80);
   }
   function onSaved(op, r) {
@@ -138,6 +139,7 @@
       <div class="field"><label class="f" for="f-place">점검 장소${R}</label>${txt('place', '예: 수도권 차량기지 검수고 2번선', true, 100)}</div>
       <div class="field"><label class="f">점검 유형${R}</label>${seg('insp_type', C.INSP_TYPES)}</div>
     </div>
+    <div class="card" id="inbox">${inboxHTML(false)}</div>
     <div class="card"><h2>점검 대상 및 작업환경</h2>
       <div class="field"><label class="f">점검 대상${R}</label>${seg('target', C.TARGETS)}${i.target === '기타' ? `<div class="mt8">${txt('target_etc', '점검 대상 직접 입력')}</div>` : ''}</div>
       ${i.target === '철도차량' ? `<div class="grid2"><div class="field"><label class="f" for="f-vehicle_type">차량 종류${R}</label>${combo('vehicle_type', C.VEHICLE_GROUPS, '차량 종류 선택')}</div>
@@ -229,6 +231,7 @@
   function step3HTML() {
     return `<div class="sticky-sum"><div class="sum-box" id="sumBox"></div></div>
       <div class="notice">모든 항목의 초기 상태는 <b>미점검</b>이며, 각 항목을 직접 확인한 뒤 결과를 선택하세요. 일괄 적합 처리는 제공하지 않습니다. <b>진행률은 입력 완료 비율이며 실제 안전 적합 판정과는 별개</b>이고, 최종 안전 판단은 현장 담당자가 수행합니다.</div>
+      <div class="card" id="inbox">${inboxHTML(true)}</div>
       <div class="filters" id="filters" role="group" aria-label="점검 항목 필터"></div>
       <div class="tools"><button class="btn sm outline" type="button" data-act="expand-all">▾ 모두 펼치기</button><button class="btn sm outline" type="button" data-act="collapse-all">▴ 모두 접기</button><button class="btn sm outline" type="button" data-act="next-missing">다음 미점검 ▶</button></div>
       <div id="filterEmpty" class="empty card hidden"><span class="ic">🔍</span>선택한 조건에 해당하는 점검 항목이 없습니다.</div>
@@ -385,9 +388,116 @@
     });
   }
   Uploads.onChange = u => {
-    if (!u) { $$('.upl').forEach(el => { const [id, kind] = el.dataset.upl.split('-'); el.innerHTML = Uploads.html(+id, kind); applyWidths(el); }); return; }
+    if (!u) { $$('.upl').forEach(el => { const [id, kind] = el.dataset.upl.split('-'); el.innerHTML = Uploads.html(isNaN(+id) ? id : +id, kind); applyWidths(el); }); return; }
     const el = $(`[data-upl="${u.itemId}-${u.kind}"]`); if (el) { el.innerHTML = Uploads.html(u.itemId, u.kind); applyWidths(el); }
   };
+  /* ---------- 사진함 (AI 선별 · 촬영정보 자동 입력) ---------- */
+  const inboxUrl = '/api/inspections/' + encodeURIComponent(pid) + '/inbox';
+  const sThumb = id => `/inbox-photos/${id}/thumb`, sFull = id => `/inbox-photos/${id}`;
+  const fmtTaken = t => (t ? `${t.slice(0, 10)} ${t.slice(11, 16)}` : '');
+  async function loadInbox() {
+    try { const r = await api('GET', inboxUrl); if (r.ok) { S.inbox = r.data; refreshInbox(); } } catch (e) { /* 사진함은 보조 기능 — 실패해도 작성은 계속 */ }
+  }
+  function refreshInbox() { const el = $('#inbox'); if (el) { el.innerHTML = inboxHTML(step === 3); applyWidths(el); } }
+  function suggestHTML(sg) {
+    if (!sg) return '';
+    const rows = [];
+    if (sg.datetime) {
+      const d = sg.datetime, same = cur.info.date === d.date && cur.info.time === d.time;
+      const rng = sg.range && sg.range[0] !== sg.range[1] ? ` ~ ${esc(sg.range[1].slice(11, 16))}` : '';
+      rows.push(`<div class="sg-row"><span>🕘 사진 촬영 일시 <b>${esc(d.date)} ${esc(d.time)}</b>${rng}</span>${same ? '<span class="chip ok">점검 일시와 같음</span>' : '<button class="btn sm outline" type="button" data-act="inbox-apply-dt">점검 일시에 적용</button>'}</div>`);
+    }
+    if (sg.places && sg.places.length) {
+      sg.places.forEach(p => rows.push(`<div class="sg-row"><span>📍 촬영 위치 근처 기존 점검 장소 <b>${esc(p.place)}</b> <span class="hint">(약 ${p.distance_m}m)</span></span>${cur.info.place === p.place ? '<span class="chip ok">현재 장소</span>' : `<button class="btn sm outline" type="button" data-act="inbox-apply-place" data-v="${esc(p.place)}">장소에 적용</button>`}</div>`));
+    } else if (sg.gps_count) rows.push(`<div class="sg-row"><span>📍 위치 정보가 있는 사진 ${sg.gps_count}장 — 근처(500m)에 기존 점검 장소가 없어 장소는 직접 입력하세요.</span></div>`);
+    return rows.length ? `<div class="sg">${rows.join('')}</div>` : '';
+  }
+  function inboxHTML(full) {
+    const D = S.inbox, sm = D && D.summary;
+    const nClean = D ? D.photos.filter(p => p.dup || p.blurry).length : 0;
+    const head = `<div class="sec-title"><h2>📥 사진함 <span class="chip">AI 선별</span></h2>${sm && sm.total ? `<div class="chips"><span class="chip none">전체 ${sm.total}</span><span class="chip ok">대표 ${sm.rep}</span>${sm.dup ? `<span class="chip none">중복 ${sm.dup}</span>` : ''}${sm.blurry ? `<span class="chip warn">흔들림 ${sm.blurry}</span>` : ''}</div>` : ''}</div>`;
+    const btns = `<div class="ext"><button class="btn sm" type="button" data-act="inbox-add" data-cam="1">📷 촬영</button><button class="btn sm primary" type="button" data-act="inbox-add">🖼 여러 장 한꺼번에 등록</button>${nClean ? `<button class="btn sm outline" type="button" data-act="inbox-clean">🧹 중복·흔들림 정리 (${nClean}장)</button>` : ''}</div><div class="upl" data-upl="inbox-inbox">${Uploads.html('inbox', 'inbox')}</div>`;
+    if (!D) return head + btns;
+    const intro = !D.photos.length ? '<p class="hint m0">현장에서 찍은 사진을 한꺼번에 올리면 <b>중복·흔들린 사진을 골라내고 대표 사진</b>을 표시하며, 사진의 <b>촬영 일시·위치</b>로 점검 일시와 장소를 제안합니다. 판정은 참고용이니 확인 후 사용하세요.</p>' : '';
+    let body = '';
+    if (D.photos.length && !full) body = `<p class="hint m0">사진 ${D.photos.length}장이 사진함에 있습니다. ③ 점검 수행 단계에서 항목에 배정하세요.</p>`;
+    else if (D.photos.length) {
+      const list = [...D.photos].sort((a, b) => a.group - b.group || (b.rep - a.rep) || a.id - b.id);
+      body = `<div class="inbox-grid">${list.map(p => {
+        const good = p.rep && !p.blurry;
+        return `<div class="ibx ${good ? 'rep' : 'dim'}" data-sid="${p.id}"><div class="im"><img class="zoom" src="${sThumb(p.id)}" data-full="${sFull(p.id)}" alt="사진함 사진 ${esc(p.name)}" loading="lazy"></div>
+          <div class="bd">${good ? '<span class="chip ok">대표</span>' : ''}${p.dup ? '<span class="chip none">중복</span>' : ''}${p.blurry ? '<span class="chip warn">흔들림</span>' : ''}${p.group_size > 1 && p.rep ? `<span class="chip">비슷한 ${p.group_size}장</span>` : ''}</div>
+          <div class="meta">${p.taken_at ? esc(fmtTaken(p.taken_at)) : '촬영 정보 없음'}${p.has_gps ? ' · 📍' : ''}</div>
+          <div class="ft"><button class="btn sm primary grow" type="button" data-act="inbox-assign">항목에 배정</button><button class="btn sm" type="button" data-act="inbox-del" aria-label="사진함에서 삭제">✕</button></div></div>`;
+      }).join('')}</div>`;
+    }
+    return head + intro + btns + suggestHTML(D.suggest) + body;
+  }
+  async function inboxAdd(camera) {
+    const files = await pickFiles(camera); if (!files.length) return;
+    const have = S.inbox ? S.inbox.photos.length : 0;
+    if (have + files.length > 100) { toast('사진함에는 최대 100장까지 둘 수 있습니다. 배정하거나 정리한 뒤 올리세요.', 'err', 4500); return; }
+    let n = 0;
+    await Uploads.add(files, 'inbox', 'inbox', async () => { n++; }, inboxUrl);
+    await loadInbox();
+    if (n && S.inbox) { const sm = S.inbox.summary; toast(`${n}장을 등록했습니다. 대표 ${sm.rep} · 중복 ${sm.dup} · 흔들림 ${sm.blurry}`, 'ok', 4000); }
+  }
+  async function inboxClean() {
+    const list = S.inbox.photos.filter(p => p.dup || p.blurry); if (!list.length) return;
+    const ids = await modal({
+      title: '중복·흔들림 사진 정리', wide: true,
+      html: `<p class="m0">비슷한 사진 묶음에서 대표가 아닌 사진과 흔들림이 의심되는 사진입니다. <b>체크한 사진을 사진함에서 삭제</b>합니다. 남길 사진은 체크를 해제하세요.</p>
+        <div class="inbox-grid mt12">${list.map(p => `<label class="ibx pick"><div class="im"><img src="${sThumb(p.id)}" alt="${esc(p.name)}"></div><div class="bd"><input type="checkbox" data-pick="${p.id}" checked>${p.dup ? '<span class="chip none">중복</span>' : ''}${p.blurry ? '<span class="chip warn">흔들림</span>' : ''}</div></label>`).join('')}</div>`,
+      buttons: [{ label: '취소', value: null }, { label: '체크한 사진 삭제', cls: 'danger', onClick: m => $$('[data-pick]', m).filter(x => x.checked).map(x => +x.dataset.pick) }]
+    });
+    if (!ids || !ids.length) return;
+    const r = await apiOk('POST', inboxUrl + '/delete', { ids });
+    if (r) { S.inbox = r.data; refreshInbox(); toast(`${r.data.deleted}장을 정리했습니다.`, 'ok'); }
+  }
+  async function inboxDelete(sid) {
+    if (!(await confirmBox('사진 삭제', '사진함에서 이 사진을 삭제하시겠습니까?', '삭제', true))) return;
+    const r = await apiOk('DELETE', '/api/inbox/' + sid, {});
+    if (r) { await loadInbox(); toast('사진을 삭제했습니다.'); }
+  }
+  async function inboxAssign(sid) {
+    const p = S.inbox.photos.find(x => x.id === sid); if (!p) return;
+    const opts = cur.categories.map((c, ci) => `<optgroup label="${esc(c.name)}">${c.items.map((it, ii) => `<option value="${it.id}" ${S.lastAssign === it.id ? 'selected' : ''}>${ci + 1}-${ii + 1} ${esc(it.name.length > 40 ? it.name.slice(0, 40) + '…' : it.name)}${it.result ? ' [' + RES_LABEL[it.result] + ']' : ''}</option>`).join('')}</optgroup>`).join('');
+    const v = await modal({
+      title: '사진을 점검 항목에 배정',
+      html: `<div class="assign-prev"><img src="${sFull(p.id)}" alt="배정할 사진"></div>
+        <div class="field"><label class="f" for="as-item">점검 항목</label><select class="inp" id="as-item"><option value="">항목 선택</option>${opts}</select></div>
+        <div class="field"><label class="f" for="as-kind">사진 종류</label><select class="inp" id="as-kind"><option value="finding">현장 사진</option><option value="before">개선 전 사진 (부적합 항목)</option><option value="action">개선 후 사진 (부적합 항목)</option></select></div>
+        <div class="err-msg hidden" id="as-err"></div>`,
+      buttons: [{ label: '취소', value: null }, { label: '배정', cls: 'primary', onClick: m => {
+        const id = +$('#as-item', m).value, kind = $('#as-kind', m).value, e = $('#as-err', m);
+        const f = id && findItem(id);
+        if (!f) { e.textContent = '점검 항목을 선택하세요.'; e.classList.remove('hidden'); return false; }
+        if (kind !== 'finding' && f.it.result !== 'ng') { e.textContent = '개선 전·후 사진은 부적합으로 판정한 항목에만 배정할 수 있습니다.'; e.classList.remove('hidden'); return false; }
+        return { id, kind };
+      } }]
+    });
+    if (!v) return;
+    const r = await Saver.exclusive(() => api('POST', `/api/inbox/${sid}/assign`, { item_id: v.id, kind: v.kind }).catch(() => null));
+    if (!r || !r.ok) { toast(r ? errMsg(r) : '서버에 연결할 수 없습니다.', 'err', 4500); return; }
+    cur.version = r.data.version; S.lastAssign = v.id;
+    const f = findItem(v.id); f.it[KIND_ARR[v.kind]].push(r.data.photo.id);
+    S.open.add(f.cat.id); rerenderItem(v.id);
+    S.inbox.photos = S.inbox.photos.filter(x => x.id !== sid); refreshInbox(); loadInbox();
+    toast(`「${f.it.name.slice(0, 20)}」 항목에 배정했습니다.`, 'ok');
+  }
+  function applyPhotoDate() {
+    const d = S.inbox && S.inbox.suggest.datetime; if (!d) return;
+    cur.info.date = d.date; cur.info.time = d.time;
+    Saver.queue('PATCH', '/api/inspections/' + encodeURIComponent(pid), { date: d.date, time: d.time }, true);
+    if (step === 1) render(); else refreshInbox();
+    toast('사진 촬영 일시로 점검 일시를 바꿨습니다.', 'ok');
+  }
+  function applyPhotoPlace(v) {
+    cur.info.place = v; saveInfo('place', v, true);
+    if (step === 1) render(); else refreshInbox();
+    toast('점검 장소를 입력했습니다.', 'ok');
+  }
+
   /* 항목 추가·수정·삭제 */
   const dupExists = (text, exceptId) => { const k = norm(text); return allItems().some(x => x.it.id !== exceptId && norm(x.it.name) === k); };
   async function addItemModal(catId) {
@@ -502,6 +612,12 @@
     'item-menu': el => itemMenu(+el.closest('[data-item]').dataset.item),
     'item-history': el => showItemHistory(+el.closest('[data-item]').dataset.item),
     'add-item': el => addItemModal(+el.dataset.cat),
+    'inbox-add': el => inboxAdd(!!el.dataset.cam),
+    'inbox-clean': () => inboxClean(),
+    'inbox-del': el => inboxDelete(+el.closest('[data-sid]').dataset.sid),
+    'inbox-assign': el => inboxAssign(+el.closest('[data-sid]').dataset.sid),
+    'inbox-apply-dt': () => applyPhotoDate(),
+    'inbox-apply-place': el => applyPhotoPlace(el.dataset.v),
     complete: () => complete(),
   };
   document.addEventListener('click', e => {

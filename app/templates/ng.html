@@ -5,6 +5,7 @@
 <h1 class="page-title">부적합 관리</h1>
 <p class="page-sub">제출·확정된 점검의 부적합 항목 개선조치를 관리합니다. 최초 보고서는 보존되며 변경 내용은 이력으로 기록됩니다.</p>
 <div class="kpis" id="ngKpis"></div>
+<div class="card" id="afterInbox"></div>
 <div class="card filter-box">
   <div class="grid3">
     <div class="field"><label class="f" for="nf-status">조치 상태</label><select class="inp" id="nf-status" data-nf="status"><option value="">전체</option><option value="undone">미완료(미조치+조치 중)</option>{% for k, v in ACTION_LABELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>

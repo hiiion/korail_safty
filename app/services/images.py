@@ -97,9 +97,13 @@ def process_photo(data: bytes):
     raw = _jpeg_bytes(img)
     th = img.copy()
     th.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
+    from .photo_ai import features
+
+    ai = features(img)  # 중복·흔들림 판별, 개선 전·후 매칭용 분석값
     _store(rel, raw, "image/jpeg")
     _store(rel_thumb, _jpeg_bytes(th), "image/jpeg")
     return {
+        **ai,
         "stored_path": rel,
         "thumb_path": rel_thumb,
         "mime": "image/jpeg",
@@ -108,6 +112,15 @@ def process_photo(data: bytes):
         "height": img.height,
         "sha256": hashlib.sha256(raw).hexdigest(),
     }
+
+
+def features_of(rel) -> dict:
+    """저장된 사진(썸네일 등)의 분석값 — 분석값이 없는 기존 사진을 나중에 채울 때 사용."""
+    from .photo_ai import features
+
+    img = Image.open(io.BytesIO(storage.read(rel)))
+    img.load()
+    return features(_to_rgb(img))
 
 
 def save_signature(data_url: str):

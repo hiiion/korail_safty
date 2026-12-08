@@ -633,8 +633,10 @@ def upload_photo(item_id):
         meta = images.process_photo(raw)
     except images.ImageError as e:
         raise ApiError("INVALID_IMAGE", str(e), 400)
+    from .inbox import photo_meta_from_form
+
     p = Photo(item_id=it.id, kind=kind, original_name=(f.filename or "")[:200], uploaded_by=current_user.id,
-              created_at=now_iso(), **meta)
+              created_at=now_iso(), **meta, **photo_meta_from_form(request.form))
     db.session.add(p)
     if kind == "action":
         _log_action(insp, it, "개선 후 사진", f"{n}장", f"{n + 1}장")
@@ -1003,3 +1005,6 @@ def stats_csv():
     label = "항목상세" if kind == "detail" else "요약"
     name = f"안전점검_{label}_{f.replace('-', '') or '전체'}_{t.replace('-', '') or today_kst().replace('-', '')}.csv"
     return _attachment(text.encode("utf-8"), "text/csv; charset=utf-8", name)
+
+
+from . import inbox  # noqa: E402,F401  (사진함 API — 같은 블루프린트에 등록)

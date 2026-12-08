@@ -42,12 +42,81 @@
     const r = await apiOk('PATCH', `/api/items/${x.item_id}/action`, body);
     if (r) { if (r.data.auto_done_date) toast('조치 완료일을 오늘 날짜로 입력했습니다.'); toast(msg, 'ok'); await load(); }
   }
-  Uploads.onChange = () => { if (D) render(); };
+  Uploads.onChange = u => { if (u && u.itemId === 'after') { renderAfter(); return; } if (D) render(); };
+
+  /* ---------- 개선 후 사진함: 사진을 한꺼번에 올리면 개선 전 사진과 비교해 항목을 제안 ---------- */
+  let A = null;
+  const sThumb = id => `/inbox-photos/${id}/thumb`, sFull = id => `/inbox-photos/${id}`;
+  async function loadAfter() {
+    try { const r = await api('GET', '/api/after-inbox'); if (r.ok) { A = r.data; renderAfter(); } } catch (e) { /* 보조 기능 */ }
+  }
+  function renderAfter() {
+    const el = $('#afterInbox'); if (!el) return;
+    const n = A ? A.photos.length : 0;
+    const sugg = A ? A.photos.filter(p => p.suggested).length : 0;
+    let html = `<div class="sec-title"><h2>📥 개선 후 사진함 <span class="chip">AI 자동 매칭</span></h2>${n ? `<span class="chip none">${n}장 대기</span>` : ''}</div>
+      ${n ? '' : '<p class="hint m0">조치를 마친 뒤 찍은 사진을 한꺼번에 올리면, 조치가 끝나지 않은 부적합 항목의 <b>개선 전 사진과 비교해 어느 항목의 개선 후 사진인지 제안</b>합니다. 제안을 확인하고 <b>배정</b>해야 반영됩니다.</p>'}
+      <div class="ext"><button class="btn sm" type="button" data-act="after-add" data-cam="1">📷 촬영</button><button class="btn sm primary" type="button" data-act="after-add">🖼 여러 장 한꺼번에 등록</button>${sugg ? `<button class="btn sm outline" type="button" data-act="after-apply-all">추천 매칭 모두 배정 (${sugg})</button>` : ''}</div>
+      <div class="upl">${Uploads.html('after', 'action')}</div>`;
+    if (n) {
+      html += `<div class="match-list">${A.photos.map(p => {
+        const sel = p.choice || p.suggested || (p.matches[0] && p.matches[0].item_id) || '';
+        const cm = p.matches.find(m => m.item_id === sel) || p.matches[0];
+        const it = A.items[sel];
+        const opt = p.matches.map(m => { const x = A.items[m.item_id]; return `<option value="${m.item_id}" ${m.item_id === sel ? 'selected' : ''}>${m.score}% · ${esc(x.place)} · ${esc(x.name.slice(0, 30))}</option>`; }).join('');
+        return `<div class="match" data-sid="${p.id}">
+          <div class="pair"><figure><img class="zoom" src="${sThumb(p.id)}" data-full="${sFull(p.id)}" alt="개선 후 사진"><figcaption>개선 후 (새 사진)</figcaption></figure>
+            <span class="arrow" aria-hidden="true">⇄</span>
+            <figure>${it && it.before.length ? `<img class="zoom" src="${thumbUrl(it.before[0])}" data-full="${photoUrl(it.before[0])}" alt="개선 전 사진">` : '<div class="noimg">개선 전 사진 없음</div>'}<figcaption>개선 전 (기존)</figcaption></figure></div>
+          <div class="grow">
+            ${p.matches.length ? `<div class="chips">${cm.score >= A.min_score ? `<span class="chip ok">${sel === p.suggested ? '추천 · ' : ''}유사도 ${cm.score}%</span>` : `<span class="chip warn">유사도 낮음 (${cm.score}%) — 직접 확인</span>`}${p.taken_at ? `<span class="chip none">${esc(p.taken_at.replace('T', ' '))}</span>` : ''}</div>
+              ${it ? `<p class="m0 mt8"><b>${esc(it.name)}</b></p><p class="hint m0">${esc(it.date)} · ${esc(it.place)}${it.report_no ? ' · ' + esc(it.report_no) : ''}${it.content ? ' — ' + esc(it.content) : ''}</p>` : ''}
+              <div class="field mt8"><label class="f" for="mt-${p.id}">배정할 부적합 항목</label><select class="inp" id="mt-${p.id}" data-match="${p.id}">${opt}</select></div>`
+            : `<p class="hint">비교할 부적합 항목이 없습니다. (조치가 끝나지 않았고 개선 전·현장 사진이 있는 항목이 대상입니다)</p>`}
+            <div class="ext">${p.matches.length ? '<button class="btn sm primary" type="button" data-act="after-assign">배정</button>' : ''}<button class="btn sm" type="button" data-act="after-del">삭제</button></div>
+          </div></div>`;
+      }).join('')}</div>`;
+    }
+    el.innerHTML = html; applyWidths(el);
+  }
+  async function afterAdd(camera) {
+    const files = await pickFiles(camera); if (!files.length) return;
+    if ((A ? A.photos.length : 0) + files.length > 60) { toast('개선 후 사진함에는 최대 60장까지 둘 수 있습니다.', 'err'); return; }
+    let n = 0;
+    await Uploads.add(files, 'after', 'action', async () => { n++; }, '/api/after-inbox');
+    await loadAfter();
+    if (n && A) toast(`${n}장을 등록했습니다. 추천 매칭 ${A.photos.filter(p => p.suggested).length}건`, 'ok', 4000);
+  }
+  async function afterAssign(sid, itemId, quiet) {
+    const r = await apiOk('POST', `/api/after-inbox/${sid}/assign`, { item_id: itemId });
+    if (!r) return false;
+    A = r.data; if (!quiet) { renderAfter(); toast('개선 후 사진으로 배정했습니다.', 'ok'); await load(); }
+    return true;
+  }
+  async function afterApplyAll() {
+    const list = A.photos.filter(p => p.suggested);
+    const rows = list.map(p => `<li>${esc(A.items[p.suggested].name.slice(0, 40))} — 유사도 ${p.matches[0].score}%</li>`).join('');
+    if (!(await confirmBox('추천 매칭 모두 배정', `유사도가 기준(${A.min_score}%) 이상인 ${list.length}장을 추천 항목의 <b>개선 후 사진</b>으로 배정합니다.<ul>${rows}</ul><p class="hint">사진이 맞는지 확인하셨나요? 잘못 배정한 사진은 아래 목록에서 삭제할 수 있습니다.</p>`, '모두 배정'))) return;
+    let ok_ = 0;
+    for (const p of list) { if (await afterAssign(p.id, p.suggested, true)) ok_++; }
+    renderAfter(); await load();
+    toast(`${ok_}장을 배정했습니다.`, 'ok');
+  }
 
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
-    const x = find(b);
     const act = b.dataset.act;
+    if (act.startsWith('after-')) {
+      const m = b.closest('[data-sid]'), sid = m && +m.dataset.sid;
+      if (act === 'after-add') afterAdd(!!b.dataset.cam);
+      if (act === 'after-apply-all') afterApplyAll();
+      if (act === 'after-assign') { const v = +$(`[data-match="${sid}"]`).value; if (v) afterAssign(sid, v); }
+      if (act === 'after-del' && (await confirmBox('사진 삭제', '개선 후 사진함에서 이 사진을 삭제하시겠습니까?', '삭제', true))) {
+        const r = await apiOk('POST', '/api/after-inbox/delete', { ids: [sid] }); if (r) { A = r.data; renderAfter(); }
+      }
+      return;
+    }
+    const x = find(b);
     if (act === 'ng-status' && x) {
       const v = b.dataset.v; if (x.ng.status === v) return;
       if (v === 'done' && !x.after.length && !(await confirmBox('조치 완료 처리', '개선 후 사진이 등록되지 않았습니다. 그래도 조치 완료로 변경하시겠습니까?', '완료 처리'))) return;
@@ -75,5 +144,11 @@
     F[t.dataset.nf] = t.type === 'checkbox' ? (t.checked ? '1' : '') : t.value;
     clearTimeout(timer); timer = setTimeout(load, t.dataset.nf === 'q' ? 350 : 0);
   });
+  document.addEventListener('change', e => {
+    const t = e.target; if (!t.dataset.match || !A) return;
+    const p = A.photos.find(x => x.id === +t.dataset.match); if (!p) return;
+    p.choice = +t.value; renderAfter();
+  });
   load();
+  loadAfter();
 })();

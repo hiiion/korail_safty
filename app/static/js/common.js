@@ -228,6 +228,48 @@ function pickFiles(camera, multiple = true) {
     inp.click();
   });
 }
+/* 원본 사진 EXIF에서 촬영 일시·GPS만 읽는다 (JPEG). 업로드 파일은 줄이면서 EXIF가 제거되므로
+   필요한 값만 따로 보내고, 서버도 저장 파일에는 EXIF를 남기지 않는다. 반환: {taken_at, lat, lng} */
+async function readExif(file) {
+  try {
+    if (!/jpe?g$/i.test(file.type || '') && !/\.jpe?g$/i.test(file.name || '')) return {};
+    const v = new DataView(await file.slice(0, 512 * 1024).arrayBuffer());
+    if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return {};
+    let o = 2;
+    while (o + 10 < v.byteLength) {
+      const m = v.getUint16(o), len = v.getUint16(o + 2);
+      if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) return exifTiff(v, o + 10);
+      if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) break;
+      o += 2 + len;
+    }
+  } catch (e) { /* EXIF가 없거나 손상 → 촬영 정보 없이 진행 */ }
+  return {};
+}
+function exifTiff(v, t) {
+  const le = v.getUint16(t) === 0x4949;
+  const u16 = o => v.getUint16(t + o, le), u32 = o => v.getUint32(t + o, le);
+  const ifd = o => { const n = u16(o), m = {}; for (let i = 0; i < n; i++) { const e = o + 2 + i * 12; m[u16(e)] = { type: u16(e + 2), count: u32(e + 4), off: e + 8 }; } return m; };
+  const num = e => (e.type === 3 ? u16(e.off) : u32(e.off));
+  const str = e => { const p = e.count > 4 ? u32(e.off) : e.off; let s = ''; for (let i = 0; i < e.count; i++) { const c = v.getUint8(t + p + i); if (!c) break; s += String.fromCharCode(c); } return s; };
+  const rats = e => { const p = u32(e.off), a = []; for (let i = 0; i < e.count; i++) a.push(u32(p + i * 8) / (u32(p + i * 8 + 4) || 1)); return a; };
+  const out = {}; const i0 = ifd(u32(4));
+  let dt = '';
+  if (i0[0x8769]) { const ex = ifd(num(i0[0x8769])); if (ex[0x9003]) dt = str(ex[0x9003]); }
+  if (!dt && i0[0x0132]) dt = str(i0[0x0132]);
+  const m = dt.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/);
+  if (m && m[1] !== '0000') out.taken_at = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
+  if (i0[0x8825]) {
+    const g = ifd(num(i0[0x8825]));
+    if (g[2] && g[4]) {
+      const dms = a => a[0] + (a[1] || 0) / 60 + (a[2] || 0) / 3600;
+      let lat = dms(rats(g[2])), lng = dms(rats(g[4]));
+      if (g[1] && str(g[1]) === 'S') lat = -lat;
+      if (g[3] && str(g[3]) === 'W') lng = -lng;
+      if (isFinite(lat) && isFinite(lng) && (lat || lng)) { out.lat = lat.toFixed(6); out.lng = lng.toFixed(6); }
+    }
+  }
+  return out;
+}
 async function shrinkImage(file) {
   const okType = /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(file.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
   if (!okType) throw new Error(`이미지 파일(JPG·PNG·WEBP)만 첨부할 수 있습니다: ${file.name}`);
@@ -251,9 +293,9 @@ async function shrinkImage(file) {
 /* 업로드 큐: 진행률 표시 + 실패 시 재시도 버튼 */
 const Uploads = {
   list: [], seq: 0, onChange: null,
-  async add(files, itemId, kind, onDone) {
+  async add(files, itemId, kind, onDone, url) {
     for (const f of files) {
-      const u = { uid: ++this.seq, itemId, kind, name: f.name || '사진', file: f, progress: 0, failed: false, msg: '', onDone };
+      const u = { uid: ++this.seq, itemId, kind, name: f.name || '사진', file: f, progress: 0, failed: false, msg: '', onDone, url };
       this.list.push(u); this.changed(u);
       await this.run(u);
     }
@@ -261,12 +303,13 @@ const Uploads = {
   async run(u) {
     u.failed = false; u.msg = ''; u.progress = 0; this.changed(u);
     let blob;
-    try { blob = u.blob || (u.blob = await shrinkImage(u.file)); }
+    try { u.meta = u.meta || await readExif(u.file); blob = u.blob || (u.blob = await shrinkImage(u.file)); }
     catch (e) { u.failed = true; u.msg = e.message; u.fatal = true; this.changed(u); return; }
     const fd = new FormData(); fd.append('file', blob, (u.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg'); fd.append('kind', u.kind);
+    Object.entries(u.meta || {}).forEach(([k, v]) => fd.append(k, v));
     const exec = async () => {
       try {
-        const r = await apiUpload(`/api/items/${u.itemId}/photos`, fd, p => { u.progress = p; this.changed(u); });
+        const r = await apiUpload(u.url || `/api/items/${u.itemId}/photos`, fd, p => { u.progress = p; this.changed(u); });
         if (!r.ok) { u.failed = true; u.msg = errMsg(r); u.fatal = r.status === 400 || r.status === 403 || r.status === 409 || r.status === 413; this.changed(u); return; }
         this.list = this.list.filter(x => x !== u); this.changed(u);
         if (u.onDone) await u.onDone(r);

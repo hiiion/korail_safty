@@ -344,8 +344,48 @@ class Photo(db.Model):
     uploaded_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     created_at = db.Column(db.Text, nullable=False, default=now_iso)
     is_deleted = db.Column(db.Integer, nullable=False, default=0)
+    # 사진 AI 선별·매칭용 (원본 EXIF는 저장 파일에서 제거하고, 필요한 값만 DB에 둔다)
+    taken_at = db.Column(db.Text)            # 촬영 일시 (현지 시각 'YYYY-MM-DDTHH:MM')
+    lat = db.Column(db.Float)
+    lng = db.Column(db.Float)
+    phash = db.Column(db.Text)
+    colorsig = db.Column(db.Text)
+    sharpness = db.Column(db.Float)
 
     __table_args__ = (CheckConstraint("kind IN ('finding','before','action')", name="ck_photo_kind"),)
+
+    def ai_features(self):
+        return {"phash": self.phash, "colorsig": self.colorsig, "lat": self.lat, "lng": self.lng}
+
+
+class StagedPhoto(db.Model):
+    """사진함: 일괄 등록 후 항목에 배정하기 전 대기 사진.
+
+    inspection_id가 있으면 점검 작성용(현장·개선 전 사진), 없으면 개인 '개선 후 사진함'(부적합 관리 자동 매칭).
+    """
+    __tablename__ = "staged_photos"
+    id = db.Column(db.Integer, primary_key=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    inspection_id = db.Column(db.Integer, db.ForeignKey("inspections.id", ondelete="CASCADE"), index=True)
+    stored_path = db.Column(db.Text, nullable=False, unique=True)
+    thumb_path = db.Column(db.Text, nullable=False)
+    original_name = db.Column(db.Text)
+    mime = db.Column(db.Text, nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
+    width = db.Column(db.Integer)
+    height = db.Column(db.Integer)
+    sha256 = db.Column(db.Text, nullable=False)
+    src_sha256 = db.Column(db.Text)          # 업로드된 파일 그대로의 해시 (같은 파일 중복 등록 방지)
+    taken_at = db.Column(db.Text)
+    lat = db.Column(db.Float)
+    lng = db.Column(db.Float)
+    phash = db.Column(db.Text)
+    colorsig = db.Column(db.Text)
+    sharpness = db.Column(db.Float)
+    created_at = db.Column(db.Text, nullable=False, default=now_iso)
+
+    def ai_features(self):
+        return {"phash": self.phash, "colorsig": self.colorsig, "lat": self.lat, "lng": self.lng}
 
 
 class Signature(db.Model):
