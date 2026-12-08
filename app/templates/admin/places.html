@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}등록 장소{% endblock %}
+{% block hdr_sub %}등록 장소{% endblock %}
+{% block content %}
+<h1 class="page-title">등록 장소</h1>
+<p class="page-sub">사진함에 올린 사진의 촬영 위치(GPS)가 등록 장소의 <b>반경 안</b>이면 점검 장소로 제안합니다.
+기본 좌표는 공개 지도(오픈스트리트맵) 검색으로 채운 <b>시설 단위 대략 위치</b>이며, 실제 위치를 확인한 뒤 <b>확인 완료</b>로 바꾸세요.
+좌표를 고치면 출처가 '직접 입력'으로 바뀝니다.</p>
+<div class="kpis">
+  <div class="kpi"><div class="lab">등록 장소</div><div class="val">{{ stats.total }}</div></div>
+  <div class="kpi ok"><div class="lab">좌표 있음</div><div class="val">{{ stats.coords }}</div><div class="foot">없으면 제안 안 됨</div></div>
+  <div class="kpi warn"><div class="lab">인근 역 기준(대략)</div><div class="val">{{ stats.approx }}</div></div>
+  <div class="kpi"><div class="lab">확인 완료</div><div class="val">{{ stats.verified }}</div></div>
+</div>
+<div class="card"><h2>＋ 장소 추가</h2>
+  <form method="post" class="adm-form">{{ csrf() }}<input type="hidden" name="act" value="create">
+    <div class="field"><label class="f" for="p-name">장소 이름<span class="req">*</span></label><input class="inp" id="p-name" name="name" maxlength="100" required placeholder="예: 수도권철도차량정비단 검수고"></div>
+    <div class="field"><label class="f" for="p-group">구분</label><input class="inp" id="p-group" name="group_name" maxlength="40" placeholder="예: 차량사업소"></div>
+    <div class="field"><label class="f" for="p-lat">위도</label><input class="inp" id="p-lat" name="lat" inputmode="decimal" placeholder="37.61003"></div>
+    <div class="field"><label class="f" for="p-lng">경도</label><input class="inp" id="p-lng" name="lng" inputmode="decimal" placeholder="126.82521"></div>
+    <div class="field"><label class="f" for="p-r">반경(m)</label><input class="inp" id="p-r" name="radius_m" inputmode="numeric" value="800"></div>
+    <div class="field"><button class="btn primary block" type="submit">추가</button></div>
+  </form>
+  <p class="hint m0">좌표는 지도 앱에서 해당 위치를 길게 눌러 복사할 수 있습니다. 기지 안의 세부 위치(검수고·피트 등)를 따로 등록하면 더 정확히 제안됩니다.</p>
+</div>
+<div class="card tbl-wrap">
+  <table class="tbl small">
+    <thead><tr><th>장소</th><th>좌표 · 반경</th><th>상태</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for p in rows %}
+    <tr id="pl-{{ p.id }}" class="{{ 'off' if not p.is_active }}">
+      <td><b>{{ p.name }}</b><br><span class="hint">{{ p.group_name }}</span>{% if p.note %}<br><span class="hint">{{ p.note }}</span>{% endif %}</td>
+      <td>
+        <form method="post" class="adm-form" id="f-{{ p.id }}">{{ csrf() }}<input type="hidden" name="act" value="update"><input type="hidden" name="place_id" value="{{ p.id }}">
+          <input type="hidden" name="name" value="{{ p.name }}"><input type="hidden" name="group_name" value="{{ p.group_name }}"><input type="hidden" name="note" value="{{ p.note }}">
+          <span class="hint">위도</span><input class="inp" name="lat" value="{{ '%.6f'|format(p.lat) if p.lat is not none else '' }}" inputmode="decimal" aria-label="위도" placeholder="위도">
+          <span class="hint">경도</span><input class="inp" name="lng" value="{{ '%.6f'|format(p.lng) if p.lng is not none else '' }}" inputmode="decimal" aria-label="경도" placeholder="경도">
+          <span class="hint">반경(m)</span><input class="inp" name="radius_m" value="{{ p.radius_m }}" inputmode="numeric" aria-label="반경(m)">
+          <select class="inp" name="verified" aria-label="확인 여부"><option value="0" {{ 'selected' if not p.verified }}>확인 필요</option><option value="1" {{ 'selected' if p.verified }}>확인 완료</option></select>
+          <select class="inp" name="is_active" aria-label="사용 여부"><option value="1" {{ 'selected' if p.is_active }}>사용</option><option value="0" {{ 'selected' if not p.is_active }}>중지</option></select>
+          <button class="btn sm" type="submit">저장</button>
+        </form>
+      </td>
+      <td>
+        {% if p.verified %}<span class="chip ok">확인 완료</span>{% elif p.source == 'none' %}<span class="chip ng">좌표 없음</span>{% elif p.source == 'approx' %}<span class="chip warn">대략 위치</span>{% else %}<span class="chip none">확인 필요</span>{% endif %}
+        <br><span class="hint">출처: {{ sources.get(p.source, p.source) }}</span>
+      </td>
+      <td><div class="tools m0">
+        {% if p.has_coords %}<a class="btn sm outline" href="https://www.openstreetmap.org/?mlat={{ p.lat }}&mlon={{ p.lng }}#map=16/{{ p.lat }}/{{ p.lng }}" target="_blank" rel="noopener noreferrer">🗺 지도에서 보기</a>{% endif %}
+        <form method="post" data-confirm="'{{ p.name }}' 장소를 삭제하시겠습니까? (기존 점검 기록에는 영향이 없습니다)">{{ csrf() }}<input type="hidden" name="act" value="delete"><input type="hidden" name="place_id" value="{{ p.id }}"><button class="btn sm" type="submit">삭제</button></form>
+      </div></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="hint">지도 데이터 출처: © OpenStreetMap contributors (ODbL)</p>
+{% endblock %}

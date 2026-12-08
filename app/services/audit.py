@@ -31,6 +31,7 @@ ACTION_LABELS = {
     "export.all": "전체 내보내기",
     "template.update": "템플릿 수정",
     "settings.update": "설정 변경",
+    "place.update": "등록 장소 변경",
 }
 
 

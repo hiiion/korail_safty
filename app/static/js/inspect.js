@@ -408,8 +408,8 @@
       rows.push(`<div class="sg-row"><span>🕘 사진 촬영 일시 <b>${esc(d.date)} ${esc(d.time)}</b>${rng}</span>${same ? '<span class="chip ok">점검 일시와 같음</span>' : '<button class="btn sm outline" type="button" data-act="inbox-apply-dt">점검 일시에 적용</button>'}</div>`);
     }
     if (sg.places && sg.places.length) {
-      sg.places.forEach(p => rows.push(`<div class="sg-row"><span>📍 촬영 위치 근처 기존 점검 장소 <b>${esc(p.place)}</b> <span class="hint">(약 ${p.distance_m}m)</span></span>${cur.info.place === p.place ? '<span class="chip ok">현재 장소</span>' : `<button class="btn sm outline" type="button" data-act="inbox-apply-place" data-v="${esc(p.place)}">장소에 적용</button>`}</div>`));
-    } else if (sg.gps_count) rows.push(`<div class="sg-row"><span>📍 위치 정보가 있는 사진 ${sg.gps_count}장 — 근처(500m)에 기존 점검 장소가 없어 장소는 직접 입력하세요.</span></div>`);
+      sg.places.forEach(p => rows.push(`<div class="sg-row"><span>📍 ${p.source === 'registered' ? `등록 장소 <b>${esc(p.place)}</b> 반경 안` : `촬영 위치 근처 기존 점검 장소 <b>${esc(p.place)}</b>`} <span class="hint">(약 ${p.distance_m}m${p.source === 'registered' && !p.verified ? ' · 좌표 확인 전' : ''})</span></span>${cur.info.place === p.place ? '<span class="chip ok">현재 장소</span>' : `<button class="btn sm outline" type="button" data-act="inbox-apply-place" data-v="${esc(p.place)}">장소에 적용</button>`}</div>`));
+    } else if (sg.gps_count) rows.push(`<div class="sg-row"><span>📍 위치 정보가 있는 사진 ${sg.gps_count}장 — 근처에 등록 장소나 기존 점검 장소가 없어 장소는 직접 입력하세요.</span></div>`);
     return rows.length ? `<div class="sg">${rows.join('')}</div>` : '';
   }
   function inboxHTML(full) {

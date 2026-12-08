@@ -52,6 +52,13 @@ def register(app):
             click.echo("기본 체크리스트 템플릿(7개 분야 38개 항목)과 기본 설정을 등록했습니다.")
         click.echo(f"DB 준비 완료: {db.engine.url.render_as_string(hide_password=True)}")
 
+    @app.cli.command("seed-places")
+    def seed_places_cmd():
+        """기본 등록 장소(정비단·차량사업소 좌표)를 없는 것만 추가합니다."""
+        from .places_seed import seed_places
+
+        click.echo(f"등록 장소 {seed_places()}곳을 추가했습니다.")
+
     @app.cli.command("create-admin")
     @click.option("--username", prompt="관리자 아이디")
     @click.option("--name", prompt="이름")

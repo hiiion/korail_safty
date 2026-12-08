@@ -15,7 +15,7 @@ from flask import abort, current_app, request
 from flask_login import current_user, login_required
 from ..apiutil import body, ok
 from ..extensions import db
-from ..models import Inspection, InspectionItem, Photo, StagedPhoto
+from ..models import Inspection, InspectionItem, Photo, Place, StagedPhoto
 from ..services import images, photo_ai
 from ..services.permissions import can_action, can_view, visible_inspections
 from ..timeutil import now_iso
@@ -176,7 +176,16 @@ def _suggest(insp, photos):
         d = photo_ai.distance_m(lat, lng, plat, plng)
         if d <= PLACE_RADIUS_M and d < best.get(place, 1e9):
             best[place] = d
-    out["places"] = [{"place": k, "distance_m": round(v)} for k, v in sorted(best.items(), key=lambda kv: kv[1])[:3]]
+    # 기존 점검 장소명(세부 위치까지 있음)을 먼저, 그다음 등록 장소(정비단·사업소 단위)
+    hist = [{"place": k, "distance_m": round(v), "source": "history"}
+            for k, v in sorted(best.items(), key=lambda kv: kv[1])[:3]]
+    reg = []
+    for pl in Place.query.filter(Place.is_active == 1, Place.lat.isnot(None), Place.lng.isnot(None)).all():
+        d = photo_ai.distance_m(lat, lng, pl.lat, pl.lng)
+        if d <= pl.radius_m and pl.name not in best:
+            reg.append({"place": pl.name, "distance_m": round(d), "source": "registered", "verified": bool(pl.verified)})
+    reg.sort(key=lambda x: x["distance_m"])
+    out["places"] = hist + reg[:2]
     return out
 
 

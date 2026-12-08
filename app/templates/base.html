@@ -40,6 +40,7 @@
       <div class="sep"></div><div class="sub">관리자</div>
       <a href="{{ url_for('admin.users') }}" class="{{ 'on' if request.endpoint == 'admin.users' }}"><span class="ic" aria-hidden="true">👥</span><span>사용자 관리</span></a>
       <a href="{{ url_for('admin.templates') }}" class="{{ 'on' if request.endpoint == 'admin.templates' }}"><span class="ic" aria-hidden="true">📋</span><span>체크리스트 템플릿</span></a>
+      <a href="{{ url_for('admin.places') }}" class="{{ 'on' if request.endpoint == 'admin.places' }}"><span class="ic" aria-hidden="true">📍</span><span>등록 장소</span></a>
       <a href="{{ url_for('admin.audit_logs') }}" class="{{ 'on' if request.endpoint == 'admin.audit_logs' }}"><span class="ic" aria-hidden="true">🔍</span><span>감사로그</span></a>
       {% endif %}
     </nav>

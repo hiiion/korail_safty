@@ -358,6 +358,30 @@ class Photo(db.Model):
         return {"phash": self.phash, "colorsig": self.colorsig, "lat": self.lat, "lng": self.lng}
 
 
+PLACE_SOURCES = {"map": "지도 검색", "approx": "인근 역 기준(대략)", "none": "좌표 없음", "manual": "직접 입력"}
+
+
+class Place(db.Model):
+    """등록 장소: 사진 GPS가 반경 안이면 점검 장소로 제안 (정비단·차량사업소 등 시설 단위)."""
+    __tablename__ = "places"
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.Text, nullable=False, unique=True)
+    group_name = db.Column(db.Text, nullable=False, default="")
+    lat = db.Column(db.Float)
+    lng = db.Column(db.Float)
+    radius_m = db.Column(db.Integer, nullable=False, default=800)
+    source = db.Column(db.Text, nullable=False, default="manual")
+    verified = db.Column(db.Integer, nullable=False, default=0)   # 관리자가 실제 위치를 확인했는지
+    note = db.Column(db.Text, nullable=False, default="")
+    is_active = db.Column(db.Integer, nullable=False, default=1)
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(db.Text, nullable=False, default=now_iso, onupdate=now_iso)
+
+    @property
+    def has_coords(self):
+        return self.lat is not None and self.lng is not None
+
+
 class StagedPhoto(db.Model):
     """사진함: 일괄 등록 후 항목에 배정하기 전 대기 사진.
 

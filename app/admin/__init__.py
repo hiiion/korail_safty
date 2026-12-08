@@ -1,4 +1,4 @@
-"""관리자: 사용자 · 체크리스트 템플릿 · 감사로그."""
+"""관리자: 사용자 · 체크리스트 템플릿 · 등록 장소 · 감사로그."""
 import json
 import secrets
 import string
@@ -8,7 +8,7 @@ from flask_login import current_user, login_required
 
 from ..auth import PW_RULE_MSG, password_ok
 from ..extensions import db
-from ..models import ROLES, RULES, AuditLog, ChecklistTemplate, TemplateCategory, TemplateItem, User
+from ..models import PLACE_SOURCES, ROLES, RULES, AuditLog, ChecklistTemplate, Place, TemplateCategory, TemplateItem, User
 from ..services import audit
 from ..services.audit import ACTION_LABELS
 from ..services.permissions import admin_required
@@ -211,6 +211,98 @@ def template_action():
 # ---------------------------------------------------------------------------
 # 감사로그 조회
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 등록 장소 (사진 GPS → 점검 장소 제안)
+# ---------------------------------------------------------------------------
+def _place_form(p, f):
+    """폼 값 검증 후 p에 반영. 오류 메시지 또는 None."""
+    name = (f.get("name") or "").strip()[:100]
+    if not name:
+        return "장소 이름을 입력하세요."
+    lat_s, lng_s = (f.get("lat") or "").strip(), (f.get("lng") or "").strip()
+    if lat_s or lng_s:
+        try:
+            lat, lng = float(lat_s), float(lng_s)
+        except ValueError:
+            return "위도·경도는 숫자로 입력하세요. (예: 37.61003, 126.82521)"
+        if not (33 <= lat <= 39 and 124 <= lng <= 132):
+            return "국내 좌표 범위(위도 33~39, 경도 124~132)를 확인하세요."
+    else:
+        lat = lng = None
+    try:
+        radius = int(f.get("radius_m") or 800)
+    except ValueError:
+        return "반경은 m 단위 숫자로 입력하세요."
+    if not 50 <= radius <= 5000:
+        return "반경은 50~5000m 사이로 입력하세요."
+    changed_coords = (lat, lng) != (p.lat, p.lng)
+    p.name, p.group_name, p.radius_m = name, (f.get("group_name") or "").strip()[:40], radius
+    p.lat, p.lng = (round(lat, 6) if lat is not None else None), (round(lng, 6) if lng is not None else None)
+    p.note = (f.get("note") or "").strip()[:200]
+    p.is_active = 1 if f.get("is_active", "1") == "1" else 0
+    p.verified = 1 if f.get("verified") == "1" else 0
+    if changed_coords and p.id:
+        p.source = "manual" if lat is not None else "none"
+    return None
+
+
+@bp.get("/places")
+@login_required
+@admin_required
+def places():
+    rows = Place.query.order_by(Place.sort_order, Place.id).all()
+    stats = {"total": len(rows), "coords": sum(1 for p in rows if p.has_coords),
+             "verified": sum(1 for p in rows if p.verified), "approx": sum(1 for p in rows if p.source == "approx")}
+    return render_template("admin/places.html", rows=rows, stats=stats, sources=PLACE_SOURCES, page="admin")
+
+
+@bp.post("/places")
+@login_required
+@admin_required
+def place_action():
+    act = request.form.get("act")
+    if act == "create":
+        p = Place(source="manual", sort_order=(db.session.query(db.func.max(Place.sort_order)).scalar() or 0) + 1)
+        err = _place_form(p, request.form)
+        if not err and Place.query.filter_by(name=p.name).first():
+            err = "같은 이름의 장소가 이미 있습니다."
+        if err:
+            db.session.rollback()
+            flash(err, "err")
+            return redirect(url_for("admin.places"))
+        if not p.has_coords:
+            p.source = "none"
+        db.session.add(p)
+        db.session.flush()
+        audit.log("place.update", "place", p.id, {"create": p.name})
+        db.session.commit()
+        flash(f"'{p.name}' 장소를 추가했습니다.", "ok")
+        return redirect(url_for("admin.places"))
+    p = db.session.get(Place, int(request.form.get("place_id") or 0))
+    if not p:
+        flash("장소를 찾을 수 없습니다.", "err")
+        return redirect(url_for("admin.places"))
+    if act == "delete":
+        audit.log("place.update", "place", p.id, {"delete": p.name})
+        db.session.delete(p)
+        db.session.commit()
+        flash(f"'{p.name}' 장소를 삭제했습니다.", "ok")
+        return redirect(url_for("admin.places"))
+    before = {"name": p.name, "lat": p.lat, "lng": p.lng, "radius_m": p.radius_m, "verified": p.verified, "is_active": p.is_active}
+    err = _place_form(p, request.form)
+    if not err and Place.query.filter(Place.name == p.name, Place.id != p.id).first():
+        err = "같은 이름의 장소가 이미 있습니다."
+    if err:
+        db.session.rollback()
+        flash(err, "err")
+        return redirect(url_for("admin.places") + f"#pl-{p.id}")
+    audit.log("place.update", "place", p.id, {"before": before, "after": {"name": p.name, "lat": p.lat, "lng": p.lng,
+              "radius_m": p.radius_m, "verified": p.verified, "is_active": p.is_active}})
+    db.session.commit()
+    flash(f"'{p.name}' 장소를 저장했습니다.", "ok")
+    return redirect(url_for("admin.places") + f"#pl-{p.id}")
+
+
 @bp.get("/audit")
 @login_required
 @admin_required
